@@ -3,6 +3,8 @@ set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 CONTRACTS_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+REPO_DIR="$(cd -- "$CONTRACTS_DIR/.." && pwd)"
+SOLVER_NETWORK_CONFIG="$REPO_DIR/Solver/src/network-config.ts"
 CLI="${STELLAR_CLI:-stellar}"
 NETWORK="${STELLAR_NETWORK_NAME:-testnet}"
 DEPLOYER="${STELLAR_DEPLOYER:-deployer}"
@@ -81,6 +83,10 @@ command -v "$CLI" >/dev/null 2>&1 || {
     echo "Stellar CLI not found: $CLI (set STELLAR_CLI to its executable path)" >&2
     exit 127
 }
+[[ -f "$SOLVER_NETWORK_CONFIG" ]] || {
+    echo "Solver network config not found: $SOLVER_NETWORK_CONFIG" >&2
+    exit 1
+}
 
 ALLOW_ASSETS+=("$TARGET_ASSET")
 ALLOW_ASSETS+=("$FEE_ASSET")
@@ -145,9 +151,36 @@ echo "Initializing CondiDex with FastOracle $FASTORACLE_ALIAS..."
        --fee_asset "$FEE_ASSET" \
        --recipient "$RECIPIENT"
 
+FASTORACLE_ID="$("$CLI" contract alias show "$FASTORACLE_ALIAS")"
+CONDIDEX_ID="$("$CLI" contract alias show "$CONDIDEX_ALIAS")"
+if [[ ! "$FASTORACLE_ID" =~ ^C[A-Z2-7]{55}$ || ! "$CONDIDEX_ID" =~ ^C[A-Z2-7]{55}$ ]]; then
+    echo "Could not resolve the newly deployed contract IDs; solver config was not updated." >&2
+    exit 1
+fi
+
+CONFIG_TMP="${SOLVER_NETWORK_CONFIG}.tmp.$$"
+trap 'rm -f "$CONFIG_TMP"' EXIT
+cat > "$CONFIG_TMP" <<EOF
+export const solverNetworks = {
+  testnet: {
+    rpcUrl: "https://soroban-testnet.stellar.org",
+    networkPassphrase: "Test SDF Network ; September 2015",
+    fastOracleContractId: "$FASTORACLE_ID",
+    allowedTargetIds: [
+      "$CONDIDEX_ID",
+    ],
+  },
+} as const;
+EOF
+mv "$CONFIG_TMP" "$SOLVER_NETWORK_CONFIG"
+trap - EXIT
+
 echo "Deployment sequence completed. Both deploy/invoke commands were confirmed by Stellar RPC."
 echo "FastOracle alias: $FASTORACLE_ALIAS"
+echo "FastOracle address: $FASTORACLE_ID"
 echo "CondiDex alias:   $CONDIDEX_ALIAS"
+echo "CondiDex address: $CONDIDEX_ID"
+echo "Updated Solver network config: $SOLVER_NETWORK_CONFIG"
 echo "Configured CondiDex target asset: $TARGET_ASSET"
 echo "Configured recipient:             $RECIPIENT"
 echo "Configured fee asset (USDC):       $FEE_ASSET"
