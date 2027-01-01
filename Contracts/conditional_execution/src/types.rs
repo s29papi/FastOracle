@@ -15,6 +15,8 @@ pub struct Request {
     pub payload: Bytes,
     pub solver: Option<Address>,
     pub evidence_hash: Option<Bytes>,
+    pub result_recipient: Option<Address>,
+    pub amount_spent: Option<i128>,
     pub filled_at: u64,
     pub status: Status,
 }

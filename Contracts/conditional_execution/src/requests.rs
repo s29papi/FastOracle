@@ -60,6 +60,8 @@ pub fn create(
         payload: payload.clone(),
         solver: None,
         evidence_hash: None,
+        result_recipient: None,
+        amount_spent: None,
         filled_at: 0,
         status: Status::Open,
     };

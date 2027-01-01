@@ -25,6 +25,8 @@ pub(crate) struct ExecutionFilled {
     pub request_id: u64,
     #[topic]
     pub solver: Address,
+    pub recipient: Address,
+    pub amount_spent: i128,
     pub evidence_hash: Bytes,
 }
 

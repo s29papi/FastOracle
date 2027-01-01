@@ -1,6 +1,8 @@
 use soroban_sdk::{Address, Bytes, Env};
 
-use crate::{error::Error, events::ExecutionFilled, requests, types::Status, TargetClient};
+use crate::{
+    error::Error, events::ExecutionFilled, execute::ExecuteClient, requests, types::Status,
+};
 
 pub fn fill(
     env: Env,
@@ -21,16 +23,27 @@ pub fn fill(
         return Err(Error::InvalidAmount);
     }
 
-    TargetClient::new(&env, &request.target).execute(&solver, &execution_capital, &request.payload);
+    let execution_result = ExecuteClient::new(&env, &request.target).execute(
+        &solver,
+        &execution_capital,
+        &request.payload,
+    );
+    if execution_result.amount_spent != request.execution_capital {
+        return Err(Error::InvalidAmount);
+    }
 
     request.solver = Some(solver.clone());
     request.evidence_hash = Some(evidence_hash.clone());
+    request.result_recipient = Some(execution_result.recipient.clone());
+    request.amount_spent = Some(execution_result.amount_spent);
     request.filled_at = env.ledger().timestamp();
     request.status = Status::Pending;
     requests::save(&env, request_id, &request);
     ExecutionFilled {
         request_id,
         solver,
+        recipient: execution_result.recipient,
+        amount_spent: execution_result.amount_spent,
         evidence_hash,
     }
     .publish(&env);

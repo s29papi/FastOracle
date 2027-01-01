@@ -3,20 +3,18 @@
 mod assets;
 mod error;
 mod events;
+#[path = "../../Mocks/execute.rs"]
+mod execute;
 mod execution;
 mod requests;
 mod settlement;
 mod types;
 
 pub use error::Error;
+pub use execute::{require_fastoracle, Execute, ExecuteClient, ExecutionResult};
 pub use types::{Request, Status};
 
-use soroban_sdk::{contract, contractclient, contractimpl, Address, Bytes, Env};
-
-#[contractclient(name = "TargetClient")]
-pub trait Target {
-    fn execute(env: Env, solver: Address, execution_capital: i128, payload: Bytes);
-}
+use soroban_sdk::{contract, contractimpl, Address, Bytes, Env};
 
 #[contract]
 pub struct ConditionalExecution;

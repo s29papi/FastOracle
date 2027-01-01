@@ -1,5 +1,5 @@
 [workspace]
-members = ["conditional_execution"]
+members = ["conditional_execution", "Mocks"]
 resolver = "2"
 
 [workspace.dependencies]
