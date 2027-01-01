@@ -38,6 +38,10 @@ id_ed25519
 # Local build and generated test artifacts
 /Contracts/target/
 **/test_snapshots/
+/Solver/node_modules/
+/Solver/dist/
+/Solver/bindings/node_modules/
+/Solver/bindings/dist/
 
 # Operating-system metadata
 **/.DS_Store
