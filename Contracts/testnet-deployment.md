@@ -54,11 +54,11 @@ These are Testnet addresses; use the Mainnet SAC addresses and a separate deploy
 
 This legacy `execute` transfers the requested execution capital in the configured token from the solver to the configured recipient, then emits `CondiDexExecution`. The request payload is recorded in that event. This is a minimal target-interface smoke implementation; it does not perform a DEX swap.
 
-This legacy CondiDex predates the FastOracle caller guard. The paired deployment below initializes the current CondiDex WASM with four arguments: admin, the exact FastOracle contract address, asset, and recipient. Its `execute` entrypoint checks `require_fastoracle` before solver authorization or transferring funds. The legacy address above remains unguarded; do not use it as a protected target.
+This legacy CondiDex predates the FastOracle caller guard. The older paired deployment below initialized CondiDex with four arguments. The current source adds a distinct USDC fee-asset configuration; the revised source has not been deployed to the documented Testnet address. Its `execute` entrypoint checks `require_fastoracle` before solver authorization or transferring funds. The legacy address above remains unguarded; do not use it as a protected target.
 
 ### Paired FastOracle and CondiDex deployment
 
-Use [`scripts/deploy-testnet.sh`](scripts/deploy-testnet.sh) so CondiDex is always initialized with the FastOracle address from the same deployment run. The script builds both contracts, deploys FastOracle, initializes it and approves the requested escrow assets, then reads the allowlist back from Testnet. Only after those on-chain calls succeed does it deploy CondiDex and initialize it with the FastOracle alias, target token, and recipient. Stellar CLI aliases are created per run and printed at the end.
+Use [`scripts/deploy-testnet.sh`](scripts/deploy-testnet.sh) so CondiDex is always initialized with the FastOracle address from the same deployment run. The script builds both contracts, deploys FastOracle, initializes it and approves the requested escrow assets, then reads the allowlist back from Testnet. Only after those on-chain calls succeed does it deploy CondiDex, initialize it with the FastOracle alias, target token, USDC fee token, and recipient, then initialize CondiDex. The new contract no longer requires a per-caller allowlist. Stellar CLI aliases are created per run and printed at the end.
 
 Example for XLM execution with XLM, USDC, and EURC escrow enabled:
 
@@ -66,6 +66,7 @@ Example for XLM execution with XLM, USDC, and EURC escrow enabled:
 STELLAR_CLI=/path/to/stellar \
   Contracts/scripts/deploy-testnet.sh \
   --target-asset CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC \
+  --fee-asset CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA \
   --recipient GAWLT7FHDB5PPJ3RJ27GU5SN2O2A6YTL3BK6FJUPXJ6ACOYDQJLEBCDP \
   --allow-asset CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA \
   --allow-asset CCUUDM434BMZMYWYDITHFXHDMIVTGGD6T2I5UKNX5BSLXLW7HVR4MCGZ
@@ -161,3 +162,200 @@ The paired deployment script built both current production WASM files, deployed 
 - A direct wallet call to CondiDex `execute` was rejected during transaction simulation because the wallet could not authorize the configured FastOracle contract address. No direct-call transaction was submitted.
 
 This demonstrates the complete on-chain accounting path, including the target caller restriction. It does not validate real-world conditions, evidence, arbitration judgment, or a production review-period policy.
+
+## Historical two-step CondiDex funding flow (superseded)
+
+This historical source version required a second admin funding call after `create_order`. The current version removes that call: the requester’s single `create_order` call causes CondiDex to transfer the order amount and FastOracle fee, then register the FastOracle request atomically. There is no per-order admin action in the current flow.
+
+The local CondiDex flow collects the order principal and two separate USDC fees when the requester opens an order:
+
+- `create_order` takes the condition, deadline, payload, order amount, CondiDex fee in USDC, and FastOracle fee in USDC. The values are ordinary call arguments authorized by the requester’s transaction. There is no separate signed fee payload and no HTTP quote client yet.
+- The CondiDex admin made a second funding call. CondiDex transfers the order amount in its configured trade asset to FastOracle, and transfers the FastOracle fee in USDC separately. FastOracle creates a funded request with the trade amount as principal escrow and tracks the USDC fee as a separate reserved token balance.
+- FastOracle owns condition settlement. On acceptance it pays the solver’s reimbursement and fee from the trade escrow, transfers the FastOracle USDC fee to the configured FastOracle fee recipient, and returns unused trade escrow to CondiDex. On rejection or expiry it returns both the trade escrow and the FastOracle fee to CondiDex.
+- Anyone can call `finalize_order` after settlement. CondiDex returns unused trade principal to the requester and, on rejection or expiry, returns the unspent FastOracle fee. The separately collected CondiDex fee remains with CondiDex.
+
+The integration test covers accepted, rejected, and expired paths, including separate trade and USDC tokens, upfront requester debits, FastOracle escrow backing, solver reimbursement, fee routing, and refunds. The latest one-call implementation and positive-fee Testnet run are recorded below.
+
+The fee amounts are arbitrary prototype inputs. Solver quote aggregation, mean or median reference pricing, and lowest-fee execution selection are future FastOracle client work. The order amount is escrow backing; the separately configured execution capital is what the target transfers from the solver during `fill`. On accepted settlement, the solver receives execution capital plus the adjudicator-selected fee, while the unused order amount returns to the requester.
+
+The current mock CondiDex does not perform a swap. Its order amount is the trade-token amount supplied when the order is posted; a production DEX implementation must enforce its swap and slippage rules.
+
+The WASM hashes recorded in the earlier deployment notes predate this local fee-flow revision and do not identify the current source build.
+
+
+## Updated CondiDex fee-flow deployment (2027-01-01)
+
+This deployment contains the explicit upfront USDC fee arguments. The requester supplies separate CondiDex and FastOracle fee amounts in `create_order`; there is no signed fee payload or HTTP quote client.
+
+- Stellar CLI: `30.1.0`
+- FastOracle address: `CAY7IVX6XUTH2T3PUVPUMTEALGOOORBCWIRQ4TVDK4EJPBPV3BHTAYKF` ([explorer](https://lab.stellar.org/r/testnet/contract/CAY7IVX6XUTH2T3PUVPUMTEALGOOORBCWIRQ4TVDK4EJPBPV3BHTAYKF))
+- FastOracle alias: `fastoracle-testnet-20270101101521`
+- FastOracle WASM hash: `980f95d58d6c15d6c73c86297cec98400483b9a77a264287ebdde7b4fd38521a`
+- CondiDex address: `CAO4FTXUTVZNDIQVDLYY4YK3HOJXRSZDPDV4NVC735DKY2TRUWZH6T4V` ([explorer](https://lab.stellar.org/r/testnet/contract/CAO4FTXUTVZNDIQVDLYY4YK3HOJXRSZDPDV4NVC735DKY2TRUWZH6T4V))
+- CondiDex alias: `condidex-testnet-20270101101521`
+- CondiDex WASM hash: `2ee1a7d3990cae981bb53fe592f383dce5d9239bb876ffb2170ca98a03fb0ba3`
+- CondiDex trade asset: XLM SAC `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`
+- CondiDex fee asset: Circle USDC SAC `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`
+- FastOracle allowlist: XLM, Circle USDC, Circle EURC
+- FastOracle deployment transaction: https://stellar.expert/explorer/testnet/tx/cfc8d9e666e59ab46fe384d37360b0512f2c185792f0872904f861859d8f1d9c
+- FastOracle initialization: https://stellar.expert/explorer/testnet/tx/a1d8590a7b5810b82647394528eda6376fbd9a649e3d2403f647c0db5073386c
+- CondiDex deployment transaction: https://stellar.expert/explorer/testnet/tx/958ec7e35e74ba6b322def4e0f604aa10b9bb5ef58955d360db0655f8960de97
+- CondiDex initialization: https://stellar.expert/explorer/testnet/tx/55fdbcf2b427106bc22b76bb753c12193d916c17556c92c707739e400529eb04
+- CondiDex funding-caller approval: https://stellar.expert/explorer/testnet/tx/782668706faa546fc693b9a22fddd69a4ca6a4fb56d049004f0258f6ccf66923
+
+At the time of this historical deployment, the requester had a USDC trustline but no USDC balance. The current deployment and funded positive-fee flow are documented below.
+
+### Live CondiDex-funded order smoke test (`order_id = 0`, `request_id = 0`)
+
+The historical live test used zero fees because the requester’s Circle USDC trustline was empty. It confirms the on-chain request, funding, solver execution, adjudicator settlement, and CondiDex finalization route; it does not confirm positive USDC fee movement.
+
+- Order amount: `100000` stroops (`0.01 XLM`); CondiDex fee: `0` USDC; FastOracle fee: `0` USDC
+- Execution capital: `10000` stroops (`0.001 XLM`); solver max fee: `10000` stroops; adjudicator accepted a `5000` stroop solver fee
+- Deadline: `2027-01-01 12:19:52 UTC` (two hours after request submission)
+- Requester `create_order`: https://stellar.expert/explorer/testnet/tx/573918cd1bc28f938e24fd84e5e1e5488895b7f8ca4ceca5289c19b4bd44e86f
+- CondiDex admin funding transaction: https://stellar.expert/explorer/testnet/tx/6f58e09f971c614b8c5015d302f4482de6af102c036a832fd5afdd62c6857720
+- Solver `fill`: https://stellar.expert/explorer/testnet/tx/b67bb99954caed92c454ff6f82ba8b125e006d8f6650a02102cd8c20a8489360
+- Adjudicator `settle`: https://stellar.expert/explorer/testnet/tx/b73839b46bb22c16773ec9249b917ce1e824ce85c2a84a33d3a58276cccbe926
+- CondiDex `finalize_order`: https://stellar.expert/explorer/testnet/tx/8c6a12a3183f9fae8ad341c1083c26a8a55d1c4461a689e65d333d96e022c3ad
+- Readback: order `finalized = true`; FastOracle request `status = Settled`, `accepted = true`, `amount_spent = 10000`, `settled_solver_fee = 5000`.
+- FastOracle paid the solver `15000` stroops and returned `85000` stroops to CondiDex; CondiDex returned the `85000` stroop unused principal to the requester. FastOracle and CondiDex XLM balances for this order are both `0` after finalization.
+- The condition and evidence were demo bytes (`price >= 100` and `live-demo-evidence`); no real-world condition was verified.
+
+This earlier smoke test used zero USDC fees. The latest deployment below exercises positive USDC fees in the one-call order flow.
+
+
+## Latest single-call CondiDex → FastOracle deployment (2027-01-01)
+
+This version makes request registration part of the requester’s `create_order` transaction. The call takes requester, condition, deadline, payload, order amount, CondiDex fee, FastOracle fee, execution capital, maximum solver fee, and adjudicator. There is no per-order admin call. This deployment still used a one-time caller allowlist; the latest deployment below removes that requirement.
+
+- Stellar CLI: `30.1.0`
+- FastOracle: `CCNEVALP6ISS3JHYPQSZK3L65DNLJB7INDXLGZZCTYFFEKAXWMIVHELT` ([explorer](https://lab.stellar.org/r/testnet/contract/CCNEVALP6ISS3JHYPQSZK3L65DNLJB7INDXLGZZCTYFFEKAXWMIVHELT))
+- FastOracle alias: `fastoracle-testnet-20270101104433`
+- FastOracle WASM hash: `980f95d58d6c15d6c73c86297cec98400483b9a77a264287ebdde7b4fd38521a`
+- CondiDex: `CBP4BAKRX3UVAOKN5KZZMUWPYNXS4UOIIJP6W7RQDOEYGS5D3QFH7H6U` ([explorer](https://lab.stellar.org/r/testnet/contract/CBP4BAKRX3UVAOKN5KZZMUWPYNXS4UOIIJP6W7RQDOEYGS5D3QFH7H6U))
+- CondiDex alias: `condidex-testnet-20270101104433`
+- CondiDex WASM hash: `a6d8c2a57a0b364cba41a30252a692d4e3c1ef11017cfa0e2c0330791ddd4a71`
+- FastOracle deployment: https://stellar.expert/explorer/testnet/tx/f251568c69cf9f1b633b909a1f96d1ab4c7213eddd8f72450a4117e63a028886
+- FastOracle initialization: https://stellar.expert/explorer/testnet/tx/892b17ce3dd4125602aca2b950b6ce43e0fb5ea33b1e02c3839ac4ff11b9aced
+- CondiDex deployment: https://stellar.expert/explorer/testnet/tx/fdcd8781e005a6a193728606aca7d7194c3918af48a8f8b04ff4d56f2d2a90f7
+- CondiDex initialization: https://stellar.expert/explorer/testnet/tx/2aaa79d398bc7fd8a30389ccc37b9680cf1ec69dd0f5a994560a9e05922a5cee
+- FastOracle allowed XLM, USDC, and EURC and approved this CondiDex contract as a funding caller (historical setup, removed in the latest deployment).
+- The `fastoracle-admin` account is the CondiDex admin and FastOracle fee recipient. It has a USDC trustline so accepted fees can be paid.
+
+### Live single-call order test (`order_id = 0`, `request_id = 0`)
+
+The requester made one `create_order` call with a 100,000-stroop XLM order, a 100,000-stroop CondiDex USDC fee (0.01 USDC), and a 50,000-stroop FastOracle USDC fee (0.005 USDC). That transaction transferred all assets and emitted FastOracle’s `ConditionalExecutionRequested` event. The FastOracle request read back as `Open`, meaning available for solver fill.
+
+- Requester `create_order` and FastOracle discovery event: https://stellar.expert/explorer/testnet/tx/63e7dd2b16cfe39f78dfec424baa8dc2741d01186a47eb290cb4628620ed9cc9
+- Solver fill: https://stellar.expert/explorer/testnet/tx/870ffafad9edcd34434afa7c30ca99935382dc5297319191f91d088884a395c4
+- Adjudicator settlement: https://stellar.expert/explorer/testnet/tx/51a360673dd658073a0eb77273734503083a8d699f4751720b495f8e4961acb6
+- CondiDex finalization: https://stellar.expert/explorer/testnet/tx/89a3ecabf240141373c2c59c75ba7b0fc5b043617dc87b30e6608f2855ea72a5
+- The solver executed 10,000 stroops; the adjudicator accepted and set a 5,000-stroop solver fee. FastOracle paid the solver 15,000 stroops total, paid 50,000 USDC stroops (0.005 USDC) to the FastOracle admin, and returned 85,000 XLM stroops to CondiDex. CondiDex returned that 85,000-stroop unused principal to the requester.
+- Final accounting readback: CondiDex retained 100,000 USDC stroops (0.01 USDC); FastOracle retained 0 USDC and 0 XLM; CondiDex retained 0 XLM. The requester paid 150,000 USDC stroops (0.015 USDC) in total fees.
+- FastOracle request readback: `status = Settled`, `accepted = true`, `amount_spent = 10000`, `settled_solver_fee = 5000`; CondiDex order readback: `finalized = true`.
+- Condition and evidence were demo bytes, not verified real-world data. `review_period = 0` was used for this Testnet smoke test.
+
+
+## Latest deployment without caller allowlisting (2027-01-01)
+
+At the time of this Testnet deployment, the FastOracle entrypoint was named `request_prefunded` and CondiDex funded trade backing and a separate USDC amount atomically. This pair is superseded by the full-value fee-pool deployment at the end of this document.
+
+- FastOracle: `CAJSW73QUTGZG7PF2BBCU4WCXBLHRLGHYNAMV5RWNNTSUG3OEYQTGPPI` ([explorer](https://lab.stellar.org/r/testnet/contract/CAJSW73QUTGZG7PF2BBCU4WCXBLHRLGHYNAMV5RWNNTSUG3OEYQTGPPI))
+- FastOracle alias: `fastoracle-testnet-20270101105704`
+- FastOracle WASM hash: `c56e3343a70bab366aeeab9cfc8012b9f240b5d4961545441079206b9ee994b2`
+- CondiDex: `CBMGA6RJA3BF64BT4IOUBEAVS2GKKIVRBHQ6TZZ4GD23O75VDLZKZKCG` ([explorer](https://lab.stellar.org/r/testnet/contract/CBMGA6RJA3BF64BT4IOUBEAVS2GKKIVRBHQ6TZZ4GD23O75VDLZKZKCG))
+- CondiDex alias: `condidex-testnet-20270101105704`
+- CondiDex WASM hash: `a6d8c2a57a0b364cba41a30252a692d4e3c1ef11017cfa0e2c0330791ddd4a71`
+- FastOracle deployment: https://stellar.expert/explorer/testnet/tx/53eed5c128835fbe62765fa843a9721a946b84531dd466e680a9713b3d326a44
+- FastOracle initialization: https://stellar.expert/explorer/testnet/tx/ff2f8eda6f36b88218950ac66387d36e4498aa54c43feb51112db583d76d7cca
+- CondiDex deployment: https://stellar.expert/explorer/testnet/tx/a3589499f725c6142d171b6882026ccce7b6f325a706afb1b72d8a952c0c45c6
+- CondiDex initialization: https://stellar.expert/explorer/testnet/tx/c2ea8522b6906aeb9dce5c94c023d13f85d789f9b753fd1e3cb302ed890efcf3
+- FastOracle allowlist: XLM, Circle USDC, and Circle EURC. There is no caller allowlist.
+
+### Full-value reimbursement and fee-pool implementation
+
+CondiDex `execution_capital` equals the full `order_amount`. The solver transfers that entire amount to the target recipient. FastOracle reimburses the full trade amount from the trade-token escrow and pays the adjudicator-approved solver fee from the separate FastOracle USDC fee balance. Any fee balance left after that payment goes to FastOracle's configured fee recipient. Rejection or expiry returns the trade backing and the entire FastOracle fee balance to CondiDex for refund to the requester. CondiDex's own USDC fee remains separate.
+
+The order request, trade backing, and fee balance are still created atomically by one CondiDex `create_order` transaction. The FastOracle request event is emitted in that transaction. The local integration test covers the accepted route with a `1,000,000`-stroop trade amount, a `5,000`-USDC-stroop FastOracle fee pool, and a `4,000`-USDC-stroop solver payout, plus rejected and expired fee refunds.
+
+- FastOracle WASM hash: `7ba8cf8e61d668ad0119f6656e2f30c8901567b5d9fa98bee3e846a285a50004`
+- CondiDex WASM hash: `26ed6911ba99e2e45f34edcac97577da8ec13a2f8b149d0283d148f974bc6530`
+- Verification: `cargo test --manifest-path Contracts/Cargo.toml` (3 passed) and Stellar CLI 30.1.0 production contract build succeeded.
+
+### Live one-call request and settlement (`order_id = 0`, `request_id = 0`)
+
+The requester called CondiDex `create_order` once with `100000` stroops XLM, `100000` USDC stroops for CondiDex (`0.01 USDC`), `50000` USDC stroops for FastOracle (`0.005 USDC`), `10000` stroops execution capital, a `10000` stroop maximum solver fee, and the adjudicator address. The same transaction transferred the funds and emitted FastOracle `ConditionalExecutionRequested`. FastOracle readback showed `status = Open` before solver execution.
+
+- Single requester transaction and FastOracle request event: https://stellar.expert/explorer/testnet/tx/74d252b4e82e7b5a83704036d790da23c94720dacb891fe558eff6e9d5d2841f
+- Solver fill: https://stellar.expert/explorer/testnet/tx/114fa041134c56effece5167b060b5c61a9aaffed877d72d9f8974c97956c306
+- Adjudicator settlement: https://stellar.expert/explorer/testnet/tx/7596213ac91c0abebc86f9381475fff3266a497baa0ff954600e0ca0e955a69a
+- CondiDex finalization: https://stellar.expert/explorer/testnet/tx/7aa26985cac7ae18ce1008b2b0509157d8d06720547ff2da0dd35183b17fe301
+- Accepted accounting: FastOracle reimbursed `10000` stroops to the solver and paid a `5000` stroop solver fee; it paid `50000` USDC stroops to the FastOracle admin. It returned `85000` XLM stroops to CondiDex, which returned those to the requester.
+- Final balances for this order: requester paid `150000` USDC stroops (`0.015 USDC`) in combined fees; CondiDex retained `100000` USDC stroops (`0.01 USDC`); FastOracle admin received `50000` USDC stroops (`0.005 USDC`); FastOracle and CondiDex held `0` order XLM and FastOracle held `0` USDC.
+- Final readback: CondiDex order `finalized = true`; FastOracle request `status = Settled`, `accepted = true`, `settled_solver_fee = 5000`.
+- The price condition and evidence were demo bytes, not real-world verification. The adjudicator used `review_period = 0` for this Testnet smoke test.
+
+## Current terminology deployment (`request_prefunded`, 2027-01-01)
+
+The FastOracle entrypoint is named `request_prefunded`; its authorized funding account is called `funder`. This wording describes the account that supplies the backing and fee before the request is registered. CondiDex calls this entrypoint inside `create_order`, so the requester still makes one transaction and the FastOracle discovery event is emitted in that same transaction.
+
+- Stellar CLI: `30.1.0`
+- FastOracle: `CCRNQXOPTSOLWVPSO6KLYJPYNGQPU7CBGZLTX3A5FJTI5SZX4JS3CJVU` ([explorer](https://lab.stellar.org/r/testnet/contract/CCRNQXOPTSOLWVPSO6KLYJPYNGQPU7CBGZLTX3A5FJTI5SZX4JS3CJVU))
+- FastOracle alias: `fastoracle-testnet-20270101110448`
+- FastOracle WASM hash: `bbaeb0a53f077281cf019df89c4801f57cbca380665c5841abf3161db0598658`
+- CondiDex: `CBNNXDF4OK4EZMPVVLUJ2GYAKV7KDQCOWWCKR2LLPC4BALL5KRYRYVNO` ([explorer](https://lab.stellar.org/r/testnet/contract/CBNNXDF4OK4EZMPVVLUJ2GYAKV7KDQCOWWCKR2LLPC4BALL5KRYRYVNO))
+- CondiDex alias: `condidex-testnet-20270101110448`
+- CondiDex WASM hash: `e51bad8c957d060941d377f750d183b861fa42604ac0498c53445da84d2d873b`
+- FastOracle WASM upload: https://stellar.expert/explorer/testnet/tx/b7712596b8a89504b05625984c71f35e0dd55a132b2e96a100011cc8f7bd9727
+- FastOracle deployment: https://stellar.expert/explorer/testnet/tx/bc360843ccc3610f22128bcc99504152102eb48c5d91389ee0474593f4f98dcc
+- FastOracle initialization: https://stellar.expert/explorer/testnet/tx/07cb4c207a6e7790799262fea98587644614f0643adaa049f47a3c3f05abb5d7
+- CondiDex WASM upload: https://stellar.expert/explorer/testnet/tx/abc0db4cba6cd1365cf9d0509d115abdf2bc2465bb187a46c38153036d3524c2
+- CondiDex deployment: https://stellar.expert/explorer/testnet/tx/5ba1eebadcaa258579f4ad143ed2c9e926182ffc95e9bb6490a82bb7e203b89f
+- CondiDex initialization with the new FastOracle address: https://stellar.expert/explorer/testnet/tx/83ac836f8d4c5d1ce8d05b6d5abe7678892b64ee1b09333f0f87caa9b5a6a16d
+- FastOracle allowlist transactions: EURC `239e1232f5389b3c11f25b884d73dd317737284d8cf8baaf737d8a08aa2fd9b6`; XLM `fd171a34d9db356756e0aea097620a48650090c57a54bea59b65d454469980e2`; USDC `9746121403d3118bfe3352d0ad4228cf514085b9912d303dd0713c617c9364dc`
+- Deployment source account: `deployer`; FastOracle and CondiDex admin: `fastoracle-admin`
+- The deploy script confirmed FastOracle initialization and all three allowed assets through Testnet reads before it deployed CondiDex.
+- Local compatibility check: `cargo test --manifest-path Contracts/Cargo.toml` passed (3 tests), including the one-call CondiDex-to-FastOracle order registration and settlement test.
+
+## Latest live full-value fee-pool deployment and test (2027-01-01)
+
+The deployed flow collects trade value and both USDC fee amounts in one requester `create_order` transaction. The trade amount is the full value the solver fronts. FastOracle separately tracks the USDC fee pool and routes the adjudicator-approved solver fee from that pool.
+
+- Stellar CLI: `30.1.0`
+- FastOracle: `CBVAX6JWQXT3KZ5VEPPSQZQCVE3RYZIEVUHCUSUTSSCNUGU5HK22EAQE` ([explorer](https://lab.stellar.org/r/testnet/contract/CBVAX6JWQXT3KZ5VEPPSQZQCVE3RYZIEVUHCUSUTSSCNUGU5HK22EAQE))
+- FastOracle alias: `fastoracle-testnet-20270101114850`
+- FastOracle WASM hash: `7ba8cf8e61d668ad0119f6656e2f30c8901567b5d9fa98bee3e846a285a50004`
+- CondiDex: `CCYLAAOHXLDJYOZNGTQLTZSLCCY6HBYKTGIYODMR2EGJ4XKSQDMZLPC7` ([explorer](https://lab.stellar.org/r/testnet/contract/CCYLAAOHXLDJYOZNGTQLTZSLCCY6HBYKTGIYODMR2EGJ4XKSQDMZLPC7))
+- CondiDex alias: `condidex-testnet-20270101120223`
+- CondiDex WASM hash: `26ed6911ba99e2e45f34edcac97577da8ec13a2f8b149d0283d148f974bc6530`
+- FastOracle deployment: https://stellar.expert/explorer/testnet/tx/472637063eae4a6c5a4af0f4eab6e602056ed9745a9f1f9dd0670e2148bc8cb0
+- FastOracle initialization: https://stellar.expert/explorer/testnet/tx/8ee777093e07d31a0047749078ce6f7a8253421a1a2a3bff0cf61a1a5d86774d
+- FastOracle allowed XLM: https://stellar.expert/explorer/testnet/tx/5961af20b36e78013786e844b1061e8ea8ef648e1a804550c606b786febb08e1
+- FastOracle allowed USDC: https://stellar.expert/explorer/testnet/tx/96b1598530949ac77635c9c26ff9ec80b67daa9ad8096a0be0b344ca5cf91cb4
+- FastOracle allowed EURC: https://stellar.expert/explorer/testnet/tx/b7e34b3481ab708d230167990289ddd394749c4ec21ea10be459530064a1440a
+- CondiDex deployment: https://stellar.expert/explorer/testnet/tx/2aca4c6f7f622dc7dbf8dc0e1dce467dc151a4962cedb656cc6cd08c61375edd
+- CondiDex initialization linked to FastOracle: https://stellar.expert/explorer/testnet/tx/11fb6af2117eb59476b2afeba6ac633cbd935024e2d82c4589556675e3650510
+- Solver USDC trustline, required for USDC solver-fee payouts: https://stellar.expert/explorer/testnet/tx/2e78e89eab0b80dd2c38d8b702b642a6cedd32fd19904e45f9afb7a60557ece8
+- Admin: `fastoracle-admin`; deployer: `deployer`
+
+Each order used `100` XLM stroops (`0.00001 XLM`), a `2` USDC-stroop CondiDex fee (`0.0000002 USDC`), a `10` USDC-stroop FastOracle fee pool (`0.000001 USDC`), and a maximum solver fee of `5` USDC stroops. The requester transaction sent the trade value and both USDC fees together; FastOracle emitted `ConditionalExecutionRequested` in that same transaction.
+
+### Accepted order (`order_id = 0`, `request_id = 2`)
+
+- Requester create and discovery event: https://stellar.expert/explorer/testnet/tx/98a8ce2951d36a775d19ebc724e775c4ce46c6105a8e5d3431d4c0ac8eb2a1b1
+- Solver fill: https://stellar.expert/explorer/testnet/tx/0b4ae5612ee4d17044b0c7fa03b09c0aac212ed78f97702d8339346bd2228d61
+- Adjudicator accepted with a `4` USDC-stroop solver fee: https://stellar.expert/explorer/testnet/tx/17f4a085ba1b67239f9dc1cd5bd287c3cb5c7d4feea5129922519b22d6293eec
+- CondiDex finalization: https://stellar.expert/explorer/testnet/tx/8c647fbbd938d64c38421d65fe49ded9df67715f78f64c204e0c1fe8419673bc
+- Observed transfers: solver sent `100` XLM stroops to the recipient and got `100` back from FastOracle trade escrow; solver received `4` USDC stroops; FastOracle's configured fee recipient received the remaining `6` USDC stroops. CondiDex retained `2` USDC stroops. FastOracle ended with zero XLM and USDC balances.
+- Readback: request `Settled`, accepted, `amount_spent = 100`, `settled_solver_fee = 4`; order `finalized = true`. Finalization event reports `trade_refund = 0` and `fastoracle_fee_refund_usdc = 0` separately.
+
+### Rejected order (`order_id = 1`, `request_id = 3`)
+
+- Requester create and discovery event: https://stellar.expert/explorer/testnet/tx/519cade68d170de817090450ef8f40d227f0063e1c957a6e90fdc6e9374b28fc
+- Solver fill: https://stellar.expert/explorer/testnet/tx/173b9c7904a52ba3f5eb56597a7acd8318b6eb16fb9087e79de6ab664ba8ed9c
+- Adjudicator rejected: https://stellar.expert/explorer/testnet/tx/aac9e158843b5e6e05161d1e460025ade8803c9e217e86f7b07d0966561aacc8
+- CondiDex finalization: https://stellar.expert/explorer/testnet/tx/7180fcc4627bda8c1be086b469bfe3be06e220e3a1e01d260259c0c8e9faf5ab
+- Observed refunds: CondiDex returned `100` XLM stroops and `10` USDC stroops to the requester. CondiDex retained its separate `2` USDC-stroop fee. The solver received no reimbursement or solver fee for the rejected fill.
+- Readback: request `Settled`, rejected, `amount_spent = 100`, `settled_solver_fee = 0`; order `finalized = false`. Finalization event reports `trade_refund = 100` and `fastoracle_fee_refund_usdc = 10` separately, without adding values from different assets.
+
+Conditions and evidence in both orders were demo bytes; the adjudicator decision was manually supplied. This validates live accounting and call flow, not real-world evidence verification.
