@@ -1,0 +1,44 @@
+# Project notes that should stay local
+/a.md
+/b.md
+/c.md
+/deps/
+/FastOracle-Technical-Paper.pdf
+/FastOracle-Technical-Paper.pdf:Zone.Identifier
+
+# Environment and credential files
+.env
+.env.*
+**/.env
+**/.env.*
+*.env
+*.env.*
+secrets/
+**/secrets/**
+credentials/
+**/credentials/**
+*.secret
+*.secrets
+*.seed
+*mnemonic*
+
+# Private keys, certificates, and wallet stores
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.wallet
+*-wallet.json
+id_rsa
+id_ed25519
+**/.stellar/
+
+# Local build and generated test artifacts
+/Contracts/target/
+**/test_snapshots/
+
+# Operating-system metadata
+**/.DS_Store
+**/Zone.Identifier

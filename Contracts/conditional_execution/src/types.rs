@@ -1,0 +1,36 @@
+use soroban_sdk::{contracttype, Address, Bytes};
+
+#[derive(Clone)]
+#[contracttype]
+pub struct Request {
+    pub requester: Address,
+    pub target: Address,
+    pub condition: Bytes,
+    pub deadline: u64,
+    pub escrow_asset: Address,
+    pub escrow_amount: i128,
+    pub execution_capital: i128,
+    pub max_solver_fee: i128,
+    pub adjudicator: Address,
+    pub payload: Bytes,
+    pub solver: Option<Address>,
+    pub evidence_hash: Option<Bytes>,
+    pub filled_at: u64,
+    pub status: Status,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[contracttype]
+pub enum Status {
+    Open,
+    Pending,
+    Settled,
+}
+
+#[contracttype]
+pub(crate) enum DataKey {
+    Admin,
+    AllowedAsset(Address),
+    NextId,
+    Request(u64),
+}
