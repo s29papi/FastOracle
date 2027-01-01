@@ -39,7 +39,7 @@ These are Testnet addresses; use the Mainnet SAC addresses and a separate deploy
 - Approve USDC: https://stellar.expert/explorer/testnet/tx/663505185df0860620e7b35998effb546d6c3ec872a2f2e1666075cee3095249
 - Approve EURC: https://stellar.expert/explorer/testnet/tx/d055e139774c9c7e3d1b16c2433252bd3cc6edd1e61c78cb1a14566768edef6d
 
-## CondiDex target deployment
+## Previous CondiDex target deployment (legacy)
 
 - Deployed contract address: `CBIZCG26WFTWCVJOTIYXJ3T5IWL6ECT3XFSBLDCK4FQXJPWFLT3N5BTM`
 - Contract explorer: https://lab.stellar.org/r/testnet/contract/CBIZCG26WFTWCVJOTIYXJ3T5IWL6ECT3XFSBLDCK4FQXJPWFLT3N5BTM
@@ -52,9 +52,9 @@ These are Testnet addresses; use the Mainnet SAC addresses and a separate deploy
 - Contract deployment: https://stellar.expert/explorer/testnet/tx/475f781e9297e8a184ef8b7064b022594efe96faed6547ca6b7a75378dba4075
 - Initialize: https://stellar.expert/explorer/testnet/tx/27bf9c7361fcf950196480690a3feeaeb02e424a1e5dc62ea283c83cd60a4844
 
-For now, `execute` transfers the requested execution capital in the configured token from the solver to the configured recipient, then emits `CondiDexExecution`. The request payload is recorded in that event. This is a minimal target-interface smoke implementation; it does not perform a DEX swap and will be updated.
+This legacy `execute` transfers the requested execution capital in the configured token from the solver to the configured recipient, then emits `CondiDexExecution`. The request payload is recorded in that event. This is a minimal target-interface smoke implementation; it does not perform a DEX swap.
 
-The current deployed CondiDex predates the FastOracle caller guard. A target implementation must be deployed with the current WASM and initialized with four arguments: admin, the exact FastOracle contract address, asset, and recipient. Its `execute` entrypoint checks `require_fastoracle` before it checks solver authorization or transfers funds. This makes direct wallet calls fail because only the configured FastOracle contract can satisfy the contract-address authorization as the immediate caller. The Testnet address above does not have this guard until a guarded CondiDex is deployed and initialized; do not treat the old instance as protected by it.
+This legacy CondiDex predates the FastOracle caller guard. The paired deployment below initializes the current CondiDex WASM with four arguments: admin, the exact FastOracle contract address, asset, and recipient. Its `execute` entrypoint checks `require_fastoracle` before solver authorization or transferring funds. The legacy address above remains unguarded; do not use it as a protected target.
 
 ### Paired FastOracle and CondiDex deployment
 
@@ -128,6 +128,36 @@ Define the off-chain condition/evidence process and decide the review-period rul
 
 Each request must name its adjudicator address. The `adjudicator` CLI identity can submit the authenticated `settle` call after the review period. Request `2` was accepted with a zero-second review period for this smoke test; production must define a review-period and evidence policy. All participating accounts need XLM for transaction fees. Request `1` still targets FastOracle instead of CondiDex and remains open until its deadline; its requester can reclaim that escrow after expiry.
 
-## Local return-data interface update (not deployed)
+## Paired deployment and complete requester-to-adjudicator flow
 
-The local CondiDex `execute` now returns `ExecutionResult { recipient, amount_spent }`. FastOracle validates the returned amount, stores the result fields on the request, and includes them in `ExecutionFilled`. Integration tests and the current WASM builds pass. The live Testnet contracts listed above are the previous versions; deploying this interface requires fresh FastOracle and CondiDex contract addresses and reinitializing their allowlist/configuration.
+The paired deployment script built both current production WASM files, deployed FastOracle, initialized it and approved XLM, USDC, and EURC, then deployed CondiDex and initialized it with the new FastOracle address.
+
+### Contracts
+
+- FastOracle address: `CCXC4Y2OW2B4J5UNBLR4S5LUAR3VPGCOX3NLRBKPHUQONKBZRPY5HHIS` ([explorer](https://lab.stellar.org/r/testnet/contract/CCXC4Y2OW2B4J5UNBLR4S5LUAR3VPGCOX3NLRBKPHUQONKBZRPY5HHIS))
+- FastOracle alias: `fastoracle-testnet-20270101082411`
+- FastOracle WASM SHA-256: `1c52b1126a55725feae4491b3602771e23fd93a7c4a8e2a78d336c9e7c6749ba`
+- CondiDex address: `CALS2XFS7ZXSOYICQD2LZE7DN6O2WXWIS2MFZQ5F6QASYREDFFO5X74K` ([explorer](https://lab.stellar.org/r/testnet/contract/CALS2XFS7ZXSOYICQD2LZE7DN6O2WXWIS2MFZQ5F6QASYREDFFO5X74K))
+- CondiDex alias: `condidex-testnet-20270101082411`
+- CondiDex WASM SHA-256: `a8a5d0b49282d5581cefefd980bf1c9ded66acb0cd6c6dcd9a45e4c393e84830`
+- CondiDex was initialized with the FastOracle address above, native XLM SAC (`CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`), and requester recipient (`GAWLT7FHDB5PPJ3RJ27GU5SN2O2A6YTL3BK6FJUPXJ6ACOYDQJLEBCDP`).
+- FastOracle deployment: https://stellar.expert/explorer/testnet/tx/ed557e4b582e1fbb617cb42aba50e8d5102a5ea549bddefb140b1f2eb9bc17f0
+- FastOracle initialization: https://stellar.expert/explorer/testnet/tx/229bc3cb93dee3b825051a54f2f33c450bdd4bad13d216eab209cb588b401dab
+- CondiDex deployment: https://stellar.expert/explorer/testnet/tx/f6b856fd897a7ae2a160ea320e9a5abbba5a951f290dc1e863746f6a8c58cf06
+- CondiDex initialization: https://stellar.expert/explorer/testnet/tx/9d4f3016aa47f327d3faf6b73783557561af086d11c7c12b9e24405637dc4320
+
+### Request `0`
+
+- Requester: `requester`; XLM escrow: `100000` stroops (`0.01 XLM`)
+- Target: the paired CondiDex above; execution capital: `10000` stroops (`0.001 XLM`)
+- Solver: `solver`; maximum fee: `10000` stroops (`0.001 XLM`)
+- Adjudicator: `adjudicator`
+- Condition and evidence were clearly simulated demo values (`demo-met`, `demo-evidence`); no outside evidence source was used.
+- Request transaction: https://stellar.expert/explorer/testnet/tx/ea9bcccad3ec47807d6f2ee55af433a829ec9eca2d4471d3af3ef3a2b262f462
+- Solver fill transaction: https://stellar.expert/explorer/testnet/tx/c6bb833190d83e4092e2f267a4e7192b61e0a049279596e5f6280de00dcd380e
+- The fill called FastOracle, which synchronously called CondiDex. CondiDex transferred `10000` stroops from the solver to requester and emitted `CondiDexExecution`; FastOracle stored the returned recipient and amount and emitted `ExecutionFilled`. Request status was read back as `Pending`.
+- Adjudicator settlement transaction: https://stellar.expert/explorer/testnet/tx/c54f6ceada79b369904f085f15ef35ab108c12061df5e20befe6083e340770de
+- The adjudicator accepted with `review_period = 0` and a `10000` stroop solver fee. Settlement paid the solver `20000` stroops (capital reimbursement plus fee) and returned `80000` stroops to requester. Final request status was read back as `Settled`; FastOracle's XLM balance was `0`.
+- A direct wallet call to CondiDex `execute` was rejected during transaction simulation because the wallet could not authorize the configured FastOracle contract address. No direct-call transaction was submitted.
+
+This demonstrates the complete on-chain accounting path, including the target caller restriction. It does not validate real-world conditions, evidence, arbitration judgment, or a production review-period policy.
