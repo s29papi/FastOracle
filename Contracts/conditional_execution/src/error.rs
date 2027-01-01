@@ -16,4 +16,5 @@ pub enum Error {
     AlreadyInitialized = 10,
     NotAdmin = 11,
     UnsupportedAsset = 12,
+    InsufficientBacking = 13,
 }

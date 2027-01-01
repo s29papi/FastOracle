@@ -14,6 +14,8 @@ pub(crate) struct ConditionalExecutionRequested {
     pub escrow_amount: i128,
     pub execution_capital: i128,
     pub max_solver_fee: i128,
+    pub oracle_fee: i128,
+    pub oracle_fee_asset: Address,
     pub adjudicator: Address,
     pub payload: Bytes,
 }

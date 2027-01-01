@@ -8,6 +8,9 @@ pub fn initialize(env: Env, admin: Address) -> Result<(), Error> {
     }
     admin.require_auth();
     env.storage().instance().set(&DataKey::Admin, &admin);
+    env.storage()
+        .instance()
+        .set(&DataKey::OracleFeeRecipient, &admin);
     Ok(())
 }
 
@@ -38,4 +41,11 @@ pub fn is_asset_allowed(env: Env, asset: Address) -> bool {
         .instance()
         .get(&DataKey::AllowedAsset(asset))
         .unwrap_or(false)
+}
+
+pub fn oracle_fee_recipient(env: &Env) -> Result<Address, Error> {
+    env.storage()
+        .instance()
+        .get(&DataKey::OracleFeeRecipient)
+        .ok_or(Error::NotAdmin)
 }

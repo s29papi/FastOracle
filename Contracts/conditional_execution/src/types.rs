@@ -11,6 +11,8 @@ pub struct Request {
     pub escrow_amount: i128,
     pub execution_capital: i128,
     pub max_solver_fee: i128,
+    pub oracle_fee_asset: Address,
+    pub oracle_fee: i128,
     pub adjudicator: Address,
     pub payload: Bytes,
     pub solver: Option<Address>,
@@ -19,6 +21,8 @@ pub struct Request {
     pub amount_spent: Option<i128>,
     pub filled_at: u64,
     pub status: Status,
+    pub accepted: Option<bool>,
+    pub settled_solver_fee: Option<i128>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -33,6 +37,8 @@ pub enum Status {
 pub(crate) enum DataKey {
     Admin,
     AllowedAsset(Address),
+    OracleFeeRecipient,
+    ReservedEscrow(Address),
     NextId,
     Request(u64),
 }

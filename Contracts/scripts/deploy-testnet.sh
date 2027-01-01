@@ -11,13 +11,14 @@ STAMP="$(date -u +%Y%m%d%H%M%S)"
 FASTORACLE_ALIAS="fastoracle-${NETWORK}-${STAMP}"
 CONDIDEX_ALIAS="condidex-${NETWORK}-${STAMP}"
 TARGET_ASSET=""
+FEE_ASSET=""
 RECIPIENT=""
 ALLOW_ASSETS=()
 
 usage() {
     cat <<'USAGE'
 Usage:
-  deploy-testnet.sh --target-asset <contract-address> --recipient <address> \
+  deploy-testnet.sh --target-asset <contract-address> --fee-asset <usdc-contract-address> --recipient <address> \
     [--allow-asset <contract-address>]...
 
 Deploys FastOracle first, initializes and verifies it on-chain, then deploys
@@ -25,6 +26,7 @@ CondiDex and initializes it with that exact FastOracle contract address.
 
 Options:
   --target-asset ADDRESS  Token contract CondiDex transfers from each solver
+  --fee-asset ADDRESS     USDC contract used for explicit order fee amounts
   --recipient ADDRESS     Address that CondiDex pays
   --allow-asset ADDRESS   Additional FastOracle escrow token (repeatable)
   -h, --help              Show this help
@@ -48,6 +50,11 @@ while (($#)); do
             RECIPIENT="$2"
             shift 2
             ;;
+        --fee-asset)
+            (($# >= 2)) || { echo "missing value for --fee-asset" >&2; exit 2; }
+            FEE_ASSET="$2"
+            shift 2
+            ;;
         --allow-asset)
             (($# >= 2)) || { echo "missing value for --allow-asset" >&2; exit 2; }
             ALLOW_ASSETS+=("$2")
@@ -65,18 +72,18 @@ while (($#)); do
     esac
 done
 
-if [[ -z "$TARGET_ASSET" || -z "$RECIPIENT" ]]; then
-    echo "--target-asset and --recipient are required" >&2
+if [[ -z "$TARGET_ASSET" || -z "$FEE_ASSET" || -z "$RECIPIENT" ]]; then
+    echo "--target-asset, --fee-asset, and --recipient are required" >&2
     usage >&2
     exit 2
 fi
-
 command -v "$CLI" >/dev/null 2>&1 || {
     echo "Stellar CLI not found: $CLI (set STELLAR_CLI to its executable path)" >&2
     exit 127
 }
 
 ALLOW_ASSETS+=("$TARGET_ASSET")
+ALLOW_ASSETS+=("$FEE_ASSET")
 
 echo "Building production Wasm contracts..."
 "$CLI" contract build --manifest-path "$CONTRACTS_DIR/Cargo.toml"
@@ -135,6 +142,7 @@ echo "Initializing CondiDex with FastOracle $FASTORACLE_ALIAS..."
        --admin "$ADMIN" \
        --fastoracle "$FASTORACLE_ALIAS" \
        --asset "$TARGET_ASSET" \
+       --fee_asset "$FEE_ASSET" \
        --recipient "$RECIPIENT"
 
 echo "Deployment sequence completed. Both deploy/invoke commands were confirmed by Stellar RPC."
@@ -142,3 +150,4 @@ echo "FastOracle alias: $FASTORACLE_ALIAS"
 echo "CondiDex alias:   $CONDIDEX_ALIAS"
 echo "Configured CondiDex target asset: $TARGET_ASSET"
 echo "Configured recipient:             $RECIPIENT"
+echo "Configured fee asset (USDC):       $FEE_ASSET"

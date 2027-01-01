@@ -1,6 +1,7 @@
 use soroban_sdk::{token, Address, Env};
 
 use crate::{
+    assets,
     error::Error,
     events::RequestSettled,
     requests,
@@ -34,24 +35,49 @@ pub fn settle(
     let contract = env.current_contract_address();
 
     if accepted {
-        let reimbursement = request
-            .execution_capital
-            .checked_add(solver_fee)
-            .ok_or(Error::InvalidAmount)?;
-        if reimbursement > request.escrow_amount {
+        if request.execution_capital > request.escrow_amount || solver_fee > request.oracle_fee {
             return Err(Error::EscrowTooSmall);
         }
-        token.transfer(&contract, &solver, &reimbursement);
-        let remainder = request.escrow_amount - reimbursement;
-        if remainder > 0 {
-            token.transfer(&contract, &request.requester, &remainder);
+        token.transfer(&contract, &solver, &request.execution_capital);
+        if solver_fee > 0 {
+            token::Client::new(&env, &request.oracle_fee_asset).transfer(
+                &contract,
+                &solver,
+                &solver_fee,
+            );
+        }
+        let oracle_fee_remainder = request.oracle_fee - solver_fee;
+        if oracle_fee_remainder > 0 {
+            let oracle_fee_recipient = assets::oracle_fee_recipient(&env)?;
+            token::Client::new(&env, &request.oracle_fee_asset).transfer(
+                &contract,
+                &oracle_fee_recipient,
+                &oracle_fee_remainder,
+            );
+        }
+        let requester_remainder = request.escrow_amount - request.execution_capital;
+        if requester_remainder > 0 {
+            token.transfer(&contract, &request.requester, &requester_remainder);
         }
     } else {
         token.transfer(&contract, &request.requester, &request.escrow_amount);
     }
 
     request.status = Status::Settled;
+    request.accepted = Some(accepted);
+    request.settled_solver_fee = Some(if accepted { solver_fee } else { 0 });
     requests::save(&env, request_id, &request);
+    requests::release_escrow(&env, &request.escrow_asset, request.escrow_amount)?;
+    if request.oracle_fee > 0 {
+        requests::release_escrow(&env, &request.oracle_fee_asset, request.oracle_fee)?;
+        if !accepted {
+            token::Client::new(&env, &request.oracle_fee_asset).transfer(
+                &contract,
+                &request.requester,
+                &request.oracle_fee,
+            );
+        }
+    }
     RequestSettled {
         request_id,
         accepted,
@@ -76,7 +102,17 @@ pub fn refund_expired(env: Env, request_id: u64, requester: Address) -> Result<(
         &request.escrow_amount,
     );
     request.status = Status::Settled;
+    request.accepted = Some(false);
     requests::save(&env, request_id, &request);
+    requests::release_escrow(&env, &request.escrow_asset, request.escrow_amount)?;
+    if request.oracle_fee > 0 {
+        requests::release_escrow(&env, &request.oracle_fee_asset, request.oracle_fee)?;
+        token::Client::new(&env, &request.oracle_fee_asset).transfer(
+            &env.current_contract_address(),
+            &requester,
+            &request.oracle_fee,
+        );
+    }
     RequestSettled {
         request_id,
         accepted: false,

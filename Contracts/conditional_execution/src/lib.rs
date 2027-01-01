@@ -11,7 +11,10 @@ mod settlement;
 mod types;
 
 pub use error::Error;
-pub use execute::{require_fastoracle, Execute, ExecuteClient, ExecutionResult};
+pub use execute::{
+    require_fastoracle, Execute, ExecuteClient, ExecutionResult, FastOracle, FastOracleClient,
+    FastOracleSettlement,
+};
 pub use types::{Request, Status};
 
 use soroban_sdk::{contract, contractimpl, Address, Bytes, Env};
@@ -48,6 +51,8 @@ impl ConditionalExecution {
         escrow_amount: i128,
         execution_capital: i128,
         max_solver_fee: i128,
+        oracle_fee_asset: Address,
+        oracle_fee: i128,
         adjudicator: Address,
         payload: Bytes,
     ) -> Result<u64, Error> {
@@ -61,9 +66,68 @@ impl ConditionalExecution {
             escrow_amount,
             execution_capital,
             max_solver_fee,
+            oracle_fee_asset,
+            oracle_fee,
             adjudicator,
             payload,
         )
+    }
+
+    /// Create a FastOracle request backed by funds the authenticated funder already deposited.
+    /// `escrow_amount` is the full solver-funded trade value; `max_solver_fee` is denominated
+    /// in `oracle_fee_asset` and reserved from `oracle_fee`, not deducted from trade backing.
+    #[allow(clippy::too_many_arguments)]
+    pub fn request_prefunded(
+        env: Env,
+        funder: Address,
+        target: Address,
+        condition: Bytes,
+        deadline: u64,
+        escrow_asset: Address,
+        escrow_amount: i128,
+        execution_capital: i128,
+        max_solver_fee: i128,
+        oracle_fee_asset: Address,
+        oracle_fee: i128,
+        adjudicator: Address,
+        payload: Bytes,
+    ) -> Result<u64, Error> {
+        requests::create_prefunded(
+            env,
+            funder,
+            target,
+            condition,
+            deadline,
+            escrow_asset,
+            escrow_amount,
+            execution_capital,
+            max_solver_fee,
+            oracle_fee_asset,
+            oracle_fee,
+            adjudicator,
+            payload,
+        )
+    }
+
+    pub fn settlement_outcome(env: Env, request_id: u64) -> Option<bool> {
+        requests::get(env, request_id)
+            .ok()
+            .and_then(|request| request.accepted)
+    }
+
+    pub fn settlement_details(env: Env, request_id: u64) -> Option<crate::FastOracleSettlement> {
+        requests::get(env, request_id).ok().and_then(|request| {
+            request
+                .accepted
+                .map(|accepted| crate::FastOracleSettlement {
+                    accepted,
+                    escrow_amount: request.escrow_amount,
+                    execution_capital: request.execution_capital,
+                    solver_fee: request.settled_solver_fee.unwrap_or(0),
+                    oracle_fee_asset: request.oracle_fee_asset,
+                    oracle_fee: request.oracle_fee,
+                })
+        })
     }
 
     pub fn fill(
